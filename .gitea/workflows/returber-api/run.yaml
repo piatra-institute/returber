@@ -25,6 +25,24 @@ jobs:
           echo "dockerfile=${basePath}configurations/docker.production.dockerfile" >> $GITHUB_OUTPUT
           echo "dockercontext=$basePath" >> $GITHUB_OUTPUT
           echo "deployment=${basePath}configurations/Deployment.template.yaml" >> $GITHUB_OUTPUT
+      - name: Setup kubectl
+        uses: azure/setup-kubectl@v2.0
+      - name: Set kubectl Context
+        uses: azure/k8s-set-context@v2
+        with:
+          kubeconfig: ${{ secrets.KUBE_CONFIG }}
+      # k8s-set-context only writes a kubeconfig, it never contacts the cluster, so an expired
+      # credential reports success there and fails minutes later at the deploy. Prove it first.
+      - name: Verify cluster access
+        run: |
+          NS=default
+          if ! kubectl get namespace "$NS" >/dev/null 2>&1; then
+            kubectl get namespace "$NS"
+            echo "401 'must be logged in' -> KUBE_CONFIG credential expired, rotated or malformed."
+            echo "403 'forbidden'         -> authenticated, but no RBAC in $NS."
+            echo "404 'not found'         -> namespace missing on this cluster."
+            exit 1
+          fi
       - name: Setup QEMU
         uses: docker/setup-qemu-action@v2
       - name: Setup Docker Buildx
@@ -46,12 +64,6 @@ jobs:
         run: docker push ${{ steps.vars.outputs.imagene }}
       - name: Cleanup Imagene
         run: docker rmi -f ${{ steps.vars.outputs.imagene }}
-      - name: Setup kubectl
-        uses: azure/setup-kubectl@v2.0
-      - name: Set kubectl Context
-        uses: azure/k8s-set-context@v2
-        with:
-          kubeconfig: ${{ secrets.KUBE_CONFIG }}
       - name: Deploy to Kubernetes
         uses: azure/k8s-deploy@v4
         with:
